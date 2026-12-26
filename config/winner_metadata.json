@@ -1,0 +1,11 @@
+{
+  "original_filename": "broker_summary_20260601_20261008.xlsx",
+  "training_from": "20260601",
+  "training_to": "20261008",
+  "min_winrate": 0.5,
+  "min_broker_trades": 0,
+  "buy_winners": 644,
+  "sell_winners": 511,
+  "sha256": "b52d2b11dcbcd2017a94e121cf8465b1ff13f6ef6000b0819edb007d6f7533d5",
+  "uploaded_at_taipei": "2026-12-26"
+}
