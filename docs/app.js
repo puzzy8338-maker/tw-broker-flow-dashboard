@@ -3,7 +3,7 @@ const F=BrokerFiles,A=BrokerAnalysis,$=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("zh-TW",{maximumFractionDigits:2}),integer=n=>fmt.format(n??0);
 const dayFmt=d=>d?d.slice(0,4)+"-"+d.slice(4,6)+"-"+d.slice(6,8):"—",undash=d=>d.replaceAll("-","");
 const tpToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).replaceAll("-","");
-let idx,names={},rankData={B:[],S:[]},originalRank={B:[],S:[]},rankSide="B",rankPage=0,summarySide="B",summaryPage=0,summary=null,summaryRange=null,preview=null,previewName="",rankToken=0;
+let idx,names={},rankData={B:[],S:[]},originalRank={B:[],S:[]},rankView="both",rankPages={B:0,S:0},summarySide="B",summaryPage=0,summary=null,summaryRange=null,preview=null,previewName="",rankToken=0;
 let gzipCache=new Map(),zipCache=new Map();
 let uploadedWorkbook=null,uploadedName="",fixedWorkbook=null,fixedName="config/winner.xlsx",previewRate=null,winnerBusy=false;
 const FIXED_CONFIG="https://raw.githubusercontent.com/puzzy8338-maker/tw-broker-flow-dashboard/main/config/";
@@ -50,20 +50,34 @@ function download(bytes,name,mime="application/octet-stream"){let url=URL.create
 async function dayDownload(day,type){if(!day)throw Error("尚未選擇日期");let name=type==="rank"?"winner_rank_"+day+".xlsx":"trades_"+day+".csv",z=await monthZip(day.slice(0,6));download(await F.unzipEntry(z,name),name,type==="rank"?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/csv;charset=utf-8")}
 function addCell(row,value,cls){let t=document.createElement("td");t.textContent=value??"—";if(cls)t.className=cls;row.append(t);return t}
 function emptyTable(id,cols,message){let tr=document.createElement("tr"),td=addCell(tr,message);td.colSpan=cols;td.style.padding="24px";td.style.textAlign="center";$(id).replaceChildren(tr)}
-function renderRank(){
- let search=$("rank-search").value.toLowerCase().trim(),rows=(rankData[rankSide]||[]).filter(r=>!search||[r[0],r[1],r[6]].some(x=>String(x??"").toLowerCase().includes(search)));
- let pages=Math.max(1,Math.ceil(rows.length/40));rankPage=Math.max(0,Math.min(rankPage,pages-1));$("rank-page").textContent=(rankPage+1)+" / "+pages+" · "+integer(rows.length)+" 筆";
- $("rank-prev").disabled=rankPage===0;$("rank-next").disabled=rankPage+1>=pages;
- countStat("rank-stats",[["買超股票",integer(rankData.B.length)],["賣超股票",integer(rankData.S.length)]]);
- if(!rows.length){emptyTable("rank-body",6,"沒有符合條件的排名");return}
+function renderRankSide(side){
+ const search=$("rank-search").value.toLowerCase().trim(),all=rankData[side]||[];
+ const rows=all.filter(r=>!search||[r[0],r[1],r[6]].some(x=>String(x??"").toLowerCase().includes(search)));
+ const pages=Math.max(1,Math.ceil(rows.length/40));
+ rankPages[side]=Math.max(0,Math.min(rankPages[side],pages-1));
+ $("rank-total-"+side).textContent=integer(all.length)+" 檔";
+ $("rank-page-"+side).textContent=(rankPages[side]+1)+" / "+pages+" · "+integer(rows.length)+" 筆";
+ $("rank-prev-"+side).disabled=rankPages[side]===0;
+ $("rank-next-"+side).disabled=rankPages[side]+1>=pages;
+ const body="rank-body-"+side;
+ if(!rows.length){emptyTable(body,6,all.length?"沒有符合搜尋條件的股票":"當日沒有符合條件的"+(side==="B"?"買超":"賣超")+"股票");return}
  let frag=document.createDocumentFragment();
- for(let r of rows.slice(rankPage*40,(rankPage+1)*40)){
+ for(let r of rows.slice(rankPages[side]*40,(rankPages[side]+1)*40)){
   let tr=document.createElement("tr");if(r[7])tr.className="spike";
-  addCell(tr,r[1]||r[0],"stock");addCell(tr,integer(r[2]),"num "+(rankSide==="B"?"buy":"sell"));addCell(tr,r[3]==null?"—":fmt.format(r[3]),"num");addCell(tr,Number(r[4])>0?fmt.format(r[4]):"—","num");addCell(tr,r[5]||"—","num");addCell(tr,r[6]||"—","brokers");frag.append(tr)
- }$("rank-body").replaceChildren(frag)
+  addCell(tr,r[1]||r[0],"stock");addCell(tr,integer(r[2]),"num "+(side==="B"?"buy":"sell"));addCell(tr,r[3]==null?"—":fmt.format(r[3]),"num");addCell(tr,Number(r[4])>0?fmt.format(r[4]):"—","num");addCell(tr,r[5]||"—","num");addCell(tr,r[6]||"—","brokers");frag.append(tr)
+ }
+ $(body).replaceChildren(frag);
+ $("rank-scroll-"+side).scrollTop=0;
+}
+function renderRank(){
+ $("rank-grid").dataset.view=rankView;
+ for(const side of ["B","S"]){
+  $("rank-card-"+side).hidden=rankView!=="both"&&rankView!==side;
+  renderRankSide(side);
+ }
 }
 async function loadRank(){
- let day=$("rank-date").value,token=++rankToken;rankPage=0;$("rank-xlsx").disabled=true;
+ let day=$("rank-date").value,token=++rankToken;rankPages={B:0,S:0};$("rank-xlsx").disabled=true;
  if(!day){notice("rank-status","沒有可用排名");renderRank();return}
  notice("rank-status","載入 "+dayFmt(day)+" 資料中…");
  try{
@@ -119,9 +133,10 @@ function archiveRows(){
 }
 function initEvents(){
  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("nav-active",x===b));for(let id of ["rank","summary","archive"])$(id).hidden=id!==b.dataset.tab});
- document.querySelectorAll("[data-rside]").forEach(b=>b.onclick=()=>{rankSide=b.dataset.rside;rankPage=0;document.querySelectorAll("[data-rside]").forEach(x=>x.classList.toggle("active",x===b));renderRank()});
+ document.querySelectorAll("[data-rview]").forEach(b=>b.onclick=()=>{rankView=b.dataset.rview;document.querySelectorAll("[data-rview]").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-pressed",String(x===b))});renderRank()});
  document.querySelectorAll("[data-sside]").forEach(b=>b.onclick=()=>{summarySide=b.dataset.sside;summaryPage=0;document.querySelectorAll("[data-sside]").forEach(x=>x.classList.toggle("active",x===b));renderSummary()});
- $("rank-date").onchange=loadRank;$("rank-search").oninput=()=>{rankPage=0;renderRank()};$("rank-prev").onclick=()=>{rankPage--;renderRank()};$("rank-next").onclick=()=>{rankPage++;renderRank()};
+ $("rank-date").onchange=loadRank;$("rank-search").oninput=()=>{rankPages={B:0,S:0};renderRank()};
+ for(const side of ["B","S"]){$("rank-prev-"+side).onclick=()=>{rankPages[side]--;renderRankSide(side)};$("rank-next-"+side).onclick=()=>{rankPages[side]++;renderRankSide(side)}}
  $("summary-search").oninput=()=>{summaryPage=0;renderSummary()};$("summary-prev").onclick=()=>{summaryPage--;renderSummary()};$("summary-next").onclick=()=>{summaryPage++;renderSummary()};
  $("generate").onclick=generate;$("summary-xlsx").onclick=exportSummary;
  $("rank-xlsx").onclick=async()=>{let d=$("rank-date").value;try{if(preview){let header=["date","方向","股票代碼","股票","次數","累積金額估算(千)","成交金額","高勝率分點占比","券商分點代號"];let sheets=["B","S"].map(s=>({name:s==="B"?"買超":"賣超",rows:[header,...rankData[s].map(r=>[d,s==="B"?"買超":"賣超",...r.slice(0,7)])]}));sheets.push({name:"重算條件",rows:[["項目","值"],["日期",d],["Winner XLSX",previewName],["min_winrate",fmt.format(previewRate*100)+"%"],["min_broker_trades",idx.min_broker_trades],["說明","重算結果，不覆寫歷史排名；缺少成交金額時占比留白"]]});download(F.xlsx(sheets),"winner_rank_"+d+"_min"+Number((previewRate*100).toFixed(8))+"pct.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}else await dayDownload(d,"rank")}catch(e){notice("rank-status",e.message,true)}};
