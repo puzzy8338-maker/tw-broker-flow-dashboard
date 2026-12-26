@@ -17,3 +17,17 @@ test("XLSX zipped XML and CSV",async()=>{
  const xml=new TextDecoder().decode(await F.unzipEntry(zip,"xl/worksheets/sheet1.xml"));assert(xml.includes("989F")&&xml.includes("<v>0.5</v>"));
  assert.deepEqual(F.parseCSV('\uFEFFa,"b,b"\r\n1,"a""b"'),[["a","b,b"],["1",'a"b']]);
 });
+
+test("editable min winrate selects inclusive thresholds, including zero matches",()=>{
+ const workbook={"買超":[["券商分點代號","win_rate","n_trades"],["989F",.5,10],["989f","60%",10]],"賣超":[["券商分點代號","win_rate","n_trades"],["989F","75%",10],["989f",.4,10]]};
+ assert.equal(A.minRatePercent("50"),.5);assert.equal(A.minRatePercent("62.5"),.625);
+ for (const invalid of ["", "-0.1", "100.1", "foo", Infinity])assert.throws(()=>A.minRatePercent(invalid));
+ assert.deepEqual([...A.winnerSets(workbook,A.minRatePercent("50")).B],["989F","989f"]);
+ assert.deepEqual([...A.winnerSets(workbook,A.minRatePercent("60")).B],["989f"]);
+ assert.equal(A.winnerSets(workbook,A.minRatePercent("100")).B.size,0);
+ assert.equal(A.winnerSets(workbook,A.minRatePercent("0")).S.size,2);
+ const csv=[["date","方向","股票代碼","股票","券商分點代號","金額估算"],["20261224","買超","0050","元大台灣50","989F","12000"],["20261224","買超","0050","元大台灣50","989f","18000"]];
+ const saved={B:[["0050","元大台灣50",2,30000,1000000000,"3.00%","",false]],S:[]};
+ const res=A.previewRank(csv,"20261224",A.winnerSets(workbook,.6),{},saved);
+ assert.equal(res.B[0][2],1);assert.equal(res.B[0][3],18000);assert.equal(res.B[0][5],"1.80%");assert.equal(saved.B[0][2],2);
+});

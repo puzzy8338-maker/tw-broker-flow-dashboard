@@ -19,9 +19,11 @@
 <section id="rank" class="panel">
 <div class="panel-top"><div><h2>高勝率券商買賣超排名</h2><p id="rank-note">選擇交易日查看排名。</p></div><button class="secondary" id="rank-xlsx" disabled>下載 winner_rank.xlsx ↓</button></div>
 <div class="toolbar"><label>資料日期<select id="rank-date" aria-label="排名資料日"></select></label><label class="search">搜尋股票 / 券商<input id="rank-search" placeholder="例如 2330、台積電、元大"></label><div class="seg" aria-label="排名方向"><button data-rside="B" class="active">買超</button><button data-rside="S">賣超</button></div></div>
-<div class="upload-box"><div><strong>固定 Winner XLSX</strong><small id="winner-config">每日更新使用使用者指定的名單；瀏覽器上傳只影響當次預覽。</small></div><label class="filebutton">上傳 XLSX<input id="winner-upload" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><button class="secondary" id="reset-winner" hidden>還原歷史排名</button></div>
+<div class="upload-box"><div><strong>Winner 名單與勝率門檻</strong><small id="winner-config">固定名單：config/winner.xlsx；也可上傳 broker_summary XLSX 代替預覽名單。</small></div><label class="filebutton">上傳 XLSX<input id="winner-upload" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled></label></div>
+<div class="toolbar winner-tools"><label>Min winrate／最低勝率 (%)<input id="rank-min-winrate" type="number" min="0" max="100" step="0.01" value="50" required disabled></label><button class="primary" id="apply-winner" disabled>套用勝率／重算排名</button><button class="secondary" id="reset-winner" hidden>還原歷史排名</button></div>
+<p class="winner-help">以固定名單或上傳檔案重算所選交易日；不修改歷史排名與 GitHub 自動更新設定。占比＝符合門檻分點的累積買／賣超估算金額（千元 × 1,000）÷ 當日股票總成交金額（元）× 100%。</p>
 <p id="rank-status" class="notice" role="status">正在載入歷史排名…</p>
-<div id="rank-stats" class="inline-stats"></div><div class="scroll"><table><thead><tr><th>股票</th><th class="num">次數</th><th class="num">累積金額 (千元)</th><th class="num">成交金額 (元)</th><th class="num">高勝率分點占比</th><th>券商分點</th></tr></thead><tbody id="rank-body"></tbody></table></div>
+<div id="rank-stats" class="inline-stats"></div><div class="scroll"><table><thead><tr><th>股票</th><th class="num">次數</th><th class="num">累積金額 (千元)</th><th class="num">成交金額 (元)</th><th class="num" title="符合勝率門檻分點的累積買／賣超估算金額（元）÷ 股票當日總成交金額">高勝率分點占比</th><th>券商分點</th></tr></thead><tbody id="rank-body"></tbody></table></div>
 <p class="pager"><button id="rank-prev" class="secondary">‹ 上一頁</button><span id="rank-page">—</span><button id="rank-next" class="secondary">下一頁 ›</button></p>
 </section>
 <section id="summary" class="panel" hidden>

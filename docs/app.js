@@ -5,6 +5,42 @@ const dayFmt=d=>d?d.slice(0,4)+"-"+d.slice(4,6)+"-"+d.slice(6,8):"—",undash=d=
 const tpToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).replaceAll("-","");
 let idx,names={},rankData={B:[],S:[]},originalRank={B:[],S:[]},rankSide="B",rankPage=0,summarySide="B",summaryPage=0,summary=null,summaryRange=null,preview=null,previewName="",rankToken=0;
 let gzipCache=new Map(),zipCache=new Map();
+let uploadedWorkbook=null,uploadedName="",fixedWorkbook=null,fixedName="config/winner.xlsx",previewRate=null,winnerBusy=false;
+const FIXED_CONFIG="https://raw.githubusercontent.com/puzzy8338-maker/tw-broker-flow-dashboard/main/config/";
+function winnerDefault(){return Number.isFinite(idx?.min_winrate)?idx.min_winrate:.5}
+function setWinnerBusy(busy){winnerBusy=busy;for(const id of ["rank-min-winrate","apply-winner","winner-upload","reset-winner"])$(id).disabled=busy||!idx}
+function winnerSourceText(){const source=uploadedWorkbook?"目前重算名單："+uploadedName+"（本機上傳）":"固定名單："+fixedName; $("winner-config").textContent=source+"；自動更新門檻 "+fmt.format(winnerDefault()*100)+"%，網頁調整僅影響本次重算。"}
+function validWorkbook(wb){const all=A.winnerSets(wb,0,0);if(!all.B.size&&!all.S.size)throw Error("XLSX 沒有可用分點或勝率欄位，請使用 broker_summary XLSX（買超／賣超工作表）。");return wb}
+async function fetchFixedWinner(){
+ if(fixedWorkbook)return fixedWorkbook;
+ const response=await fetch(FIXED_CONFIG+"winner.xlsx",{cache:"no-cache",signal:AbortSignal.timeout(20000)});
+ if(!response.ok)throw Error("無法讀取 GitHub 固定 Winner XLSX（"+response.status+"），請先上傳 broker_summary XLSX 或稍後重試。");
+ const bytes=await response.arrayBuffer();
+ const wb=validWorkbook(await F.readXlsx(bytes));
+ // Metadata is optional; do not mislabel a newly replaced workbook with stale metadata.
+ try{
+  const r=await fetch(FIXED_CONFIG+"winner_metadata.json",{cache:"no-cache",signal:AbortSignal.timeout(5000)});
+  if(r.ok&&globalThis.crypto?.subtle){let m=await r.json(),hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
+   if(m.sha256===hash&&m.original_filename)fixedName=m.original_filename}
+ }catch{}
+ fixedWorkbook=wb;return wb;
+}
+function activateWinner(wb,name,minRate){
+ preview=A.winnerSets(wb,minRate,idx.min_broker_trades);
+ previewName=name;previewRate=minRate;
+ $("rank-min-winrate").value=String(Number((minRate*100).toFixed(8)));
+ $("reset-winner").hidden=false;winnerSourceText();
+ return loadRank()
+}
+async function applyWinner(){
+ if(winnerBusy||!idx)return;
+ try{
+  const minRate=A.minRatePercent($("rank-min-winrate").value);
+  setWinnerBusy(true);notice("rank-status","讀取 Winner 名單並重新計算…");
+  const wb=uploadedWorkbook||await fetchFixedWinner();
+  await activateWinner(wb,uploadedWorkbook?uploadedName:fixedName,minRate);
+ }catch(e){notice("rank-status",e.message,true)}finally{setWinnerBusy(false)}
+}
 function notice(id,msg,err=false){$(id).textContent=msg;$(id).classList.toggle("err",err)}
 function countStat(container,items){let el=$(container);el.replaceChildren();for(let [name,val] of items){let s=document.createElement("span"),b=document.createElement("b");b.textContent=val;s.append(b,document.createTextNode(name));el.append(s)}}
 async function json(path){let r=await fetch("data/"+path,{cache:"no-cache"});if(!r.ok)throw Error("資料讀取失敗："+path);return r.json()}
@@ -31,13 +67,15 @@ async function loadRank(){
  if(!day){notice("rank-status","沒有可用排名");renderRank();return}
  notice("rank-status","載入 "+dayFmt(day)+" 資料中…");
  try{
-  const rankMonth=await gz("ranks/"+day.slice(0,6)+".json.gz");if(token!==rankToken)return;
+  const rankMonth=idx.days[day]?.rank?await gz("ranks/"+day.slice(0,6)+".json.gz"):{};
+  if(token!==rankToken)return;
   originalRank=rankMonth[day]||{B:[],S:[]};rankData=originalRank;
   if(preview){
+   if(!idx.days[day]?.trades)throw Error("該日沒有 trades CSV，無法以新門檻重算；可還原歷史排名。");
    let z=await monthZip(day.slice(0,6)),csv=F.parseCSV(new TextDecoder("utf-8").decode(await F.unzipEntry(z,"trades_"+day+".csv")));
    if(token!==rankToken)return;
    rankData=A.previewRank(csv,day,preview,names,originalRank,idx.min_amount_thousand);
-   notice("rank-status","本機預覽 "+previewName+" · 買超名單 "+preview.B.size+" / 賣超名單 "+preview.S.size+"；成交金額缺少時占比留白。");
+   notice("rank-status",dayFmt(day)+" · 重算 "+previewName+" · Min winrate ≥ "+fmt.format(previewRate*100)+"% · 買超名單 "+preview.B.size+" / 賣超名單 "+preview.S.size+"；缺少當日成交金額的股票占比留白。");
    $("rank-xlsx").disabled=false;
   } else {
    let x=idx.days[day],c=idx.coverage?.[day],suffix=c?" · 已驗證分點 "+c.verified+"/"+c.requested+(c.status==="complete"?"":"（部分資料）"):" · 既有歷史排名";
@@ -86,9 +124,16 @@ function initEvents(){
  $("rank-date").onchange=loadRank;$("rank-search").oninput=()=>{rankPage=0;renderRank()};$("rank-prev").onclick=()=>{rankPage--;renderRank()};$("rank-next").onclick=()=>{rankPage++;renderRank()};
  $("summary-search").oninput=()=>{summaryPage=0;renderSummary()};$("summary-prev").onclick=()=>{summaryPage--;renderSummary()};$("summary-next").onclick=()=>{summaryPage++;renderSummary()};
  $("generate").onclick=generate;$("summary-xlsx").onclick=exportSummary;
- $("rank-xlsx").onclick=async()=>{let d=$("rank-date").value;try{if(preview){let header=["date","方向","股票代碼","股票","次數","累積金額估算(千)","成交金額","高勝率分點占比","券商分點代號"];download(F.xlsx(["B","S"].map(s=>({name:s==="B"?"買超":"賣超",rows:[header,...rankData[s].map(r=>[d,s==="B"?"買超":"賣超",...r.slice(0,7)])]}))),"winner_rank_"+d+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}else await dayDownload(d,"rank")}catch(e){notice("rank-status",e.message,true)}};
- $("winner-upload").onchange=async e=>{let file=e.target.files?.[0];if(!file)return;try{if(file.size>20*1024*1024)throw Error("XLSX 需小於 20 MB");notice("rank-status","解析本機 Winner XLSX…");let wb=await F.readXlsx(await file.arrayBuffer()),set=A.winnerSets(wb,idx.min_winrate,idx.min_broker_trades);if(!set.B.size&&!set.S.size)throw Error("找不到符合勝率門檻的券商分點。請使用 broker_summary XLSX（買超/賣超工作表）。");preview=set;previewName=file.name;$("reset-winner").hidden=false;await loadRank()}catch(e){notice("rank-status",e.message,true)}};
- $("reset-winner").onclick=()=>{preview=null;previewName="";$("winner-upload").value="";$("reset-winner").hidden=true;loadRank()};
+ $("rank-xlsx").onclick=async()=>{let d=$("rank-date").value;try{if(preview){let header=["date","方向","股票代碼","股票","次數","累積金額估算(千)","成交金額","高勝率分點占比","券商分點代號"];let sheets=["B","S"].map(s=>({name:s==="B"?"買超":"賣超",rows:[header,...rankData[s].map(r=>[d,s==="B"?"買超":"賣超",...r.slice(0,7)])]}));sheets.push({name:"重算條件",rows:[["項目","值"],["日期",d],["Winner XLSX",previewName],["min_winrate",fmt.format(previewRate*100)+"%"],["min_broker_trades",idx.min_broker_trades],["說明","重算結果，不覆寫歷史排名；缺少成交金額時占比留白"]]});download(F.xlsx(sheets),"winner_rank_"+d+"_min"+Number((previewRate*100).toFixed(8))+"pct.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}else await dayDownload(d,"rank")}catch(e){notice("rank-status",e.message,true)}};
+ $("apply-winner").onclick=applyWinner;
+ $("rank-min-winrate").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();applyWinner()}};
+ $("winner-upload").onchange=async e=>{let file=e.target.files?.[0];if(!file||winnerBusy||!idx)return;try{
+  const minRate=A.minRatePercent($("rank-min-winrate").value);
+  if(file.size>20*1024*1024)throw Error("XLSX 需小於 20 MB");
+  setWinnerBusy(true);notice("rank-status","解析本機 Winner XLSX…");
+  let wb=validWorkbook(await F.readXlsx(await file.arrayBuffer()));uploadedWorkbook=wb;uploadedName=file.name;await activateWinner(wb,uploadedName,minRate);
+ }catch(e){notice("rank-status",e.message,true);$("winner-upload").value=""}finally{setWinnerBusy(false)}};
+ $("reset-winner").onclick=()=>{preview=null;previewName="";previewRate=null;uploadedWorkbook=null;uploadedName="";$("rank-min-winrate").value=String(winnerDefault()*100);$("winner-upload").value="";$("reset-winner").hidden=true;winnerSourceText();loadRank()};
  $("trade-download").onclick=async()=>{try{await dayDownload($("archive-day").value,"trade")}catch(e){notice("archive-status",e.message,true)}};
  $("archive-rank").onclick=async()=>{try{await dayDownload($("archive-day").value,"rank")}catch(e){notice("archive-status",e.message,true)}};
  $("archive-day").onchange=()=>{$("trade-download").disabled=!idx.days[$("archive-day").value]?.trades;$("archive-rank").disabled=!idx.days[$("archive-day").value]?.rank};
@@ -105,7 +150,7 @@ function initEvents(){
   $("history-days").textContent=all.filter(x=>x.rows>0).length+" 天";$("history-range").textContent=dayFmt(idx.first_trade)+" ~ "+dayFmt(idx.latest_trade);
   $("status").textContent=last?last.status==="ok"?"已更新":"部分資料":"歷史已匯入";$("status").classList.add(last?.status==="partial"?"warn":"ok");$("last").textContent="資料更新 "+String(idx.updated||"").slice(0,16).replace("T"," ")+" (台灣)";
   $("rank-note").textContent=(idx.days[today]?.rank?"今日排名":"當日排名未產生時顯示最新已儲存排名")+" · 以股票獲高勝率分點買／賣超的次數排序。";
-  $("winner-config").textContent=(last?.winner||"自動更新名單需放在 repo 的 config/winner.xlsx")+"；網頁上傳只在本機預覽，不上傳到伺服器。門檻 "+Math.round(idx.min_winrate*100)+"%。";
+  $("rank-min-winrate").value=String(winnerDefault()*100);setWinnerBusy(false);winnerSourceText();
   for(let d of dates){let x=idx.days[d];if(x.rank||x.rows>0){let op=new Option(dayFmt(d)+(x.rank?"":"（尚無排名）"),d);$("rank-date").append(op)}$("archive-day").append(new Option(dayFmt(d),d))}
   $("rank-date").value=idx.days[today]?.rank?today:day;$("archive-day").value=idx.latest_trade;$("archive-day").onchange();$("from").value=dayFmt(idx.first_trade);$("to").value=dayFmt(idx.latest_trade);
   for(let id of ["from","to"]){$(id).min=dayFmt(idx.first_trade);$(id).max=dayFmt(idx.latest_trade)}

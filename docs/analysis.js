@@ -17,6 +17,11 @@ function aggregate(stats,from,to,names={},min=0){
  const sort=(a,b)=>(b.win??-1)-(a.win??-1)||b.n-a.n||a.code.localeCompare(b.code);
  return {B:all.filter(x=>x.side==="B").sort(sort),S:all.filter(x=>x.side==="S").sort(sort),summary,dates,empty}
 }
+function minRatePercent(value){
+ const s=String(value??"").trim(),n=Number(s);
+ if(!s||!Number.isFinite(n)||n<0||n>100)throw Error("最低勝率請輸入 0 至 100% 的數值。");
+ return n/100;
+}
 function winnerSets(wb,minRate=.5,minTrades=0){
  const out={B:new Set(),S:new Set()},aliases=["券商分點代號","券商分點代碼","分點代號","代號","代碼","券商代號","分點"],rates=["win_rate","勝率","winrate","WinRate","WIN_RATE"],trades=["n_trades","交易次數","次數","trades","NTrades","N_TRADES"];
  for(const [name,rows] of Object.entries(wb)){
@@ -41,5 +46,5 @@ function previewRank(csv,day,winners,names,existing,base=10000){
  for(let side of ["B","S"])out[side]=[...groups[side].values()].sort((a,b)=>b.n-a.n||a.stock.localeCompare(b.stock)).map(g=>[g.stock,g.label,g.n,g.amount,turnover[g.stock]??null,turnover[g.stock]?(g.amount*1000/turnover[g.stock]*100).toFixed(2)+"%":"",[...g.brokers].sort().join("、"),false]);
  return out;
 }
-const api={aggregate,winnerSets,previewRank,code,rate};if(typeof module!=="undefined")module.exports=api;else root.BrokerAnalysis=api;
+const api={aggregate,winnerSets,previewRank,code,rate,minRatePercent};if(typeof module!=="undefined")module.exports=api;else root.BrokerAnalysis=api;
 })(typeof window!=="undefined"?window:globalThis);

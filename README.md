@@ -7,7 +7,8 @@
 1. Repository → Settings → Pages → Source 選 **GitHub Actions**。
 2. 頁面預設顯示今日 winner_rank，若當日尚未產生，顯示最後一個已有排名的日期。
 3. 「期間券商勝率」設定 Date From / Date To（至少兩個日曆日）→ 產生報表 → 下載 `broker_summary_YYYYMMDD_YYYYMMDD.xlsx`。買超 / 賣超兩個工作表，另含資料區間。只用有有效價格的筆數作分母；待驗證另計。
-4. 「每日 Winner Rank」可上傳 broker_summary XLSX 本機預覽。**若要自動排程固定沿用該名單**，請將指定 XLSX 放到 repo 的 `config/winner.xlsx`（買超/賣超 sheet，券商分點代號、win_rate、n_trades）。網頁上傳不會把檔案傳到 GitHub。未設定此檔時保留歷史排名，不假造新 winner 名單；每日 trades 與回補仍可運作。
+4. 「每日 Winner Rank」可設定 Min winrate（0–100%，預設讀取資料索引的自動更新門檻），按「套用勝率／重算排名」即可依 GitHub 固定名單重算所選日；亦可上傳 broker_summary XLSX 改用本機名單，重算後可下載含門檻的 XLSX。「還原歷史排名」可回到原始排名。固定名單直接讀取公開 repository 的 raw `config/winner.xlsx`（買超/賣超 sheet，券商分點代號、win_rate、n_trades），避免手動同步兩份 XLSX。
+   **若要自動排程固定沿用新的名單或最低勝率**，請更新 repo 的 `config/winner.xlsx` 或 `config/settings.json`。網站的調整和上傳僅影響瀏覽器重算，不會修改 GitHub 或歷史排名；缺少當日成交金額的股票占比留白。未設定固定檔時保留歷史排名，每日 trades 與回補仍可運作。
 5. 歷史資料與備份可依日期下載原始格式（CSV / XLSX），也可整月下載 ZIP。
 6. GitHub Actions `Update TW broker flow`：台灣時間週一至週五 18:30、22:00（UTC 10:30/14:00），22:00 再檢查券商；GitHub 排程可能因佇列延遲。可手動 Run workflow，backfill_only=true 可只修補歷史；max_repair_days 控制每次處理量。第一次程式提交會自動啟動歷史回補。Deploy workflow 在資料提交或更新 workflow 完成後部署。
 
