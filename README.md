@@ -1,3 +1,36 @@
-# 台股券商分點動能儀表板
+# 台股券商分點動能｜TW Broker Flow Dashboard
 
-GitHub Pages / GitHub Actions 專案。歷史資料與網站將透過完整版本提交。
+將使用者提供的 Colab 主力券商分點買賣超程式改為 GitHub Pages + Actions。歷史 Drive 備份原檔不改；工作資料另存，網頁不需後端或 API token。
+
+## 使用方式
+
+1. Repository → Settings → Pages → Source 選 **GitHub Actions**。
+2. 頁面預設顯示今日 winner_rank，若當日尚未產生，顯示最後一個已有排名的日期。
+3. 「期間券商勝率」設定 Date From / Date To（至少兩個日曆日）→ 產生報表 → 下載 `broker_summary_YYYYMMDD_YYYYMMDD.xlsx`。買超 / 賣超兩個工作表，另含資料區間。只用有有效價格的筆數作分母；待驗證另計。
+4. 「每日 Winner Rank」可上傳 broker_summary XLSX 本機預覽。**若要自動排程固定沿用該名單**，請將指定 XLSX 放到 repo 的 `config/winner.xlsx`（買超/賣超 sheet，券商分點代號、win_rate、n_trades）。網頁上傳不會把檔案傳到 GitHub。未設定此檔時保留歷史排名，不假造新 winner 名單；每日 trades 與回補仍可運作。
+5. 歷史資料與備份可依日期下載原始格式（CSV / XLSX），也可整月下載 ZIP。
+6. GitHub Actions `Update TW broker flow`：台灣時間週一至週五 18:30、22:00（UTC 10:30/14:00），22:00 再檢查券商；GitHub 排程可能因佇列延遲。可手動 Run workflow，backfill_only=true 可只修補歷史；max_repair_days 控制每次處理量。第一次程式提交會自動啟動歷史回補。Deploy workflow 在資料提交或更新 workflow 完成後部署。
+
+## 資料與格式
+
+- `docs/data/backup/drive_YYYYMM.zip`、`drive_other.zip`：原始 Google Drive 880 個非 Google Docs 格式檔案，保留相對路徑及原始內容；`manifest.json` 記錄每個原檔大小與 SHA-256。未命名的 Google 原生試算表不屬於原始 CSV/XLSX 檔案，未納入。
+- `docs/data/monthly/YYYYMM.zip`：每月工作資料，內有每日 `trades_YYYYMMDD.csv`、`winner_rank_YYYYMMDD.xlsx`。單日可由網站下載。舊排名 XLSX 保留原版；不覆寫使用者歷史選股。
+- `docs/data/stats/YYYYMM.json.gz`：每交易日、分點、方向的有效筆數 / 命中 / 待驗證計數。網頁以區間合計計算加權勝率，而非平均每日百分比。
+- `docs/data/ranks/YYYYMM.json.gz`：每日可顯示的買超、賣超排名，由原始 XLSX 轉換。
+- `docs/data/index.json`：日期、有效/未驗證筆數、資料更新時間及分點覆蓋狀態；`calendar.json`：官方交易日；`repair_audit.json`：實際回補進度。
+
+## 計算邏輯
+
+沿用原 Colab 金額門檻（一般分點 10,000 千元；9268 或分點代號末碼 0 為 100,000 千元）。英數券商分點代號大小寫不合併。買超隔日最高價 ≥ 今日收盤 ×1.02，賣超隔日最低價 ≤ 今日收盤 ×0.98。今日沒有次日行情時命中欄留白。現有有效價格不覆寫；修補僅使用 TWSE / TPEX 官方確切下一交易日價格，遇到行情缺少/休市/停牌不以 0 或 False 代替。過去 CSV 中錯誤的 False 由現有有效價格重算。原有空白交易日保留，不把它們當作已確認完整成功的交易日。部分券商來源無法驗證時保留既有資料、記錄覆蓋率，下一次重試。固定名單預設最低勝率 50%，最低有效筆數 0，可在 config/settings.json 修改。
+
+## 本地驗證
+
+```shell
+pip install -r requirements.txt
+python -m unittest discover -s tests
+node --test tests/test_analysis.cjs
+python scripts/verify.py --deep
+python -m http.server 8000 --directory docs
+```
+
+首次匯入命令 `python scripts/history.py /path/to/broker_backtest_out`；已有原始 manifest 時拒絕二次覆寫。歷史日資料回補可能分多次執行，待驗證及網路失敗狀態顯示於網頁，不能保證每筆歷史行情（停牌、下市等）都有價格。原 Colab 繪圖結果已原樣備份，這個版本的互動頁主要集中於 winner_rank 與區間勝率報表。

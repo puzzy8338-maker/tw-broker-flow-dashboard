@@ -1,0 +1,75 @@
+name: Update TW broker flow
+on:
+  schedule:
+    # Asia/Taipei: Monday-Friday 18:30 and 22:00
+    - cron: '30 10 * * 1-5'
+    - cron: '0 14 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      backfill_only:
+        description: Only repair historical next-session prices
+        type: boolean
+        default: false
+      max_repair_days:
+        description: Maximum historical dates to repair this run
+        type: number
+        default: 35
+      refresh:
+        description: Recheck all brokers on latest current session
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update.yml']
+permissions:
+  contents: write
+concurrency:
+  group: tw-broker-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: .runtime/prices
+          key: broker-price-v1-${{ github.run_id }}
+          restore-keys: broker-price-v1-
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: node --test tests/test_analysis.cjs
+      - name: Collect and repair
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          INPUT_BACKFILL: ${{ inputs.backfill_only }}
+          INPUT_MAX: ${{ inputs.max_repair_days }}
+          INPUT_REFRESH: ${{ inputs.refresh }}
+        run: |
+          args=()
+          if [[ "$EVENT" == "push" ]]; then
+            args+=(--backfill-only --max-repair-days 100)
+          else
+            args+=(--max-repair-days "${INPUT_MAX:-35}")
+            if [[ "$INPUT_BACKFILL" == "true" ]]; then args+=(--backfill-only); fi
+            if [[ "$CRON" == "0 14 * * 1-5" || "$INPUT_REFRESH" == "true" ]]; then args+=(--refresh); fi
+          fi
+          mkdir -p .runtime
+          cd .runtime
+          BROKER_WORK_DIR="$PWD" python ../scripts/update.py "${args[@]}"
+      - run: python scripts/verify.py
+      - name: Persist repaired data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          if ! git diff --cached --quiet; then
+            git commit -m "Update broker flows and next-session backfill"
+            git push
+          fi
