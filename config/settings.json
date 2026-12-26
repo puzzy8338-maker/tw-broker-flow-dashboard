@@ -4,7 +4,7 @@
   "min_broker_trades": 0,
   "winner_file": "config/winner.xlsx",
   "source": "auto",
-  "max_repair_days": 35,
+  "max_repair_days": 5,
   "broker_sleep_sec": 1,
   "broker_time_budget_minutes": 85
 }

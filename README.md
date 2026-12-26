@@ -10,7 +10,7 @@
 4. 「每日 Winner Rank」可設定 Min winrate（0–100%，預設讀取資料索引的自動更新門檻），按「套用勝率／重算排名」即可依 GitHub 固定名單重算所選日；亦可上傳 broker_summary XLSX 改用本機名單，重算後可下載含門檻的 XLSX。「還原歷史排名」可回到原始排名。固定名單直接讀取公開 repository 的 raw `config/winner.xlsx`（買超/賣超 sheet，券商分點代號、win_rate、n_trades），避免手動同步兩份 XLSX。
    **若要自動排程固定沿用新的名單或最低勝率**，請更新 repo 的 `config/winner.xlsx` 或 `config/settings.json`。網站的調整和上傳僅影響瀏覽器重算，不會修改 GitHub 或歷史排名；缺少當日成交金額的股票占比留白。未設定固定檔時保留歷史排名，每日 trades 與回補仍可運作。
 5. 歷史資料與備份可依日期下載原始格式（CSV / XLSX），也可整月下載 ZIP。
-6. GitHub Actions `Update TW broker flow`：台灣時間週一至週五 18:30、22:00（UTC 10:30/14:00），22:00 再檢查券商；GitHub 排程可能因佇列延遲。可手動 Run workflow，backfill_only=true 可只修補歷史；max_repair_days 控制每次處理量。第一次程式提交會自動啟動歷史回補。Deploy workflow 在資料提交或更新 workflow 完成後部署。
+6. GitHub Actions `Update TW broker flow`：台灣時間週一至週五 18:30、22:00（UTC 10:30/14:00），18:30 收集當日分點，22:00 優先補抓當日未完成／失敗分點；當日已全部完成則不重抓分點。若有需要，在交易日手動 Run workflow，設定 refresh=true、backfill_only=false 可進行全量複驗（未完成分點優先，若中斷可由後續更新繼續）；沒有今日交易日則不抓分點。backfill_only=true 僅回補價格；max_repair_days 預設 5，限 0–5 個交易日。歷史價格回補僅處理最新 5 個官方交易日（含最新交易日），不以更舊日期補足名額；修改 update.yml 觸發的回補亦受此限制。超過 5 個交易日的舊缺漏保留待驗證，不更改原始備份。Deploy workflow 在資料提交或更新 workflow 完成後部署。
 
 ## 資料與格式
 
@@ -34,4 +34,4 @@ python scripts/verify.py --deep
 python -m http.server 8000 --directory docs
 ```
 
-首次匯入命令 `python scripts/history.py /path/to/broker_backtest_out`；已有原始 manifest 時拒絕二次覆寫。歷史日資料回補可能分多次執行，待驗證及網路失敗狀態顯示於網頁，不能保證每筆歷史行情（停牌、下市等）都有價格。原 Colab 繪圖結果已原樣備份，這個版本的互動頁主要集中於 winner_rank 與區間勝率報表。
+首次匯入命令 `python scripts/history.py /path/to/broker_backtest_out`；已有原始 manifest 時拒絕二次覆寫。最近 5 個交易日的資料回補可能分多次執行；更舊的缺漏不再自動或手動回補，仍保留待驗證狀態並不計入有效勝率。待驗證及網路失敗狀態顯示於網頁，不能保證每筆歷史行情（停牌、下市等）都有價格。原 Colab 繪圖結果已原樣備份，這個版本的互動頁主要集中於 winner_rank 與區間勝率報表。

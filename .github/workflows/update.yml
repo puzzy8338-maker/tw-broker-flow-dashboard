@@ -11,11 +11,11 @@ on:
         type: boolean
         default: false
       max_repair_days:
-        description: Maximum historical dates to repair this run
+        description: Maximum recent trading dates to repair (0-5; older dates are skipped)
         type: number
-        default: 35
+        default: 5
       refresh:
-        description: Recheck all brokers on latest current session
+        description: Manually recheck all brokers for today (missing/failed first)
         type: boolean
         default: false
   push:
@@ -47,18 +47,17 @@ jobs:
       - name: Collect and repair
         env:
           EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
           INPUT_BACKFILL: ${{ inputs.backfill_only }}
           INPUT_MAX: ${{ inputs.max_repair_days }}
           INPUT_REFRESH: ${{ inputs.refresh }}
         run: |
           args=()
           if [[ "$EVENT" == "push" ]]; then
-            args+=(--backfill-only --max-repair-days 100)
+            args+=(--backfill-only --max-repair-days 5)
           else
-            args+=(--max-repair-days "${INPUT_MAX:-35}")
+            args+=(--max-repair-days "${INPUT_MAX:-5}")
             if [[ "$INPUT_BACKFILL" == "true" ]]; then args+=(--backfill-only); fi
-            if [[ "$CRON" == "0 14 * * 1-5" || "$INPUT_REFRESH" == "true" ]]; then args+=(--refresh); fi
+            if [[ "$EVENT" == "workflow_dispatch" && "$INPUT_REFRESH" == "true" ]]; then args+=(--refresh); fi
           fi
           mkdir -p .runtime
           cd .runtime

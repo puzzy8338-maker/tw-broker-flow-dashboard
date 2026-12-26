@@ -33,6 +33,27 @@ def calendar_date_next(day, months, current):
         dt=(dt.replace(day=28)+timedelta(days=4)).replace(day=1)
     return None
 
+def recent_repair_window(sessions, window_days=5):
+    """The newest official trading sessions (not the newest pending dates)."""
+    return sorted(set(sessions), reverse=True)[:max(0, window_days)]
+
+
+def repair_candidates(days, window):
+    """Never replace a completed recent date with an older pending date."""
+    return [day for day in window if days.get(day, {}).get("rows", 0)>0 and
+            any(days[day].get(k, 0)>0 for k in
+                ("pending", "missing_close", "missing_high", "missing_low"))]
+
+
+def broker_targets(codes, previous, refresh=False):
+    """Fetch never-verified branches first; retry unfinished/failed full checks next."""
+    prior=set(previous.get("success_codes", []))
+    unfinished=set(previous.get("pending_refresh_codes", [])) | set(previous.get("failed_codes", []))
+    missing=[c for c in codes if c not in prior]
+    recheck=[c for c in codes if c in prior and (refresh or c in unfinished)]
+    return missing+recheck
+
+
 def calendar_update(source, first, current):
     saved=read_json(DATA/"calendar.json",{}) or {}
     months=saved.get("months",{})
@@ -202,8 +223,10 @@ def collect_day(source,day,maps,store,conf,coverage,refresh=False):
     write_json(DATA/"broker_names.json",name_map)
     previous=coverage.get(day,{})
     prior=set(previous.get("success_codes",[]))
-    # Recheck all brokers on the late run, preserving previous rows on failures.
-    targets=codes if refresh else [c for c in codes if c not in prior]
+    # Normal schedules only fetch missing/failed branches. Manual full refresh
+    # processes never-verified branches first and keeps previous rows on failure.
+    targets=broker_targets(codes,previous,refresh)
+    print(f"[broker] mode={'full' if refresh else 'incremental'} total={len(codes)} targets={len(targets)}",flush=True)
     chunks={str(code): d.copy() for code,d in old.groupby("券商分點代號")} if not old.empty else {}
     success=set(prior)
     refreshed=set()
@@ -230,10 +253,15 @@ def collect_day(source,day,maps,store,conf,coverage,refresh=False):
                 print("[broker] repeated failures; save partial progress and retry next run")
                 break
         time.sleep(conf["broker_sleep_sec"])
-    status="complete" if len(success.intersection(codes))==len(codes) and (not refresh or len(refreshed)==len(codes)) else "partial"
+    # An interrupted full recheck can resume without re-fetching its successful
+    # branches. Never-verified codes are already implicit in success_codes.
+    outstanding=[c for c in targets if c not in refreshed]
+    pending_refresh=[c for c in outstanding if c in success]
+    status="complete" if len(success.intersection(codes))==len(codes) and not outstanding else "partial"
     coverage[day]={"status":status,"requested":len(codes),"verified":len(success.intersection(codes)),
                   "success_codes":sorted(success.intersection(codes)),"attempted":new_count+len(failed),
-                  "failed_codes":failed,"refreshed":len(refreshed),"updated":now_tw()}
+                  "failed_codes":failed,"refreshed":len(refreshed),"pending_refresh_codes":pending_refresh,
+                  "updated":now_tw()}
     if not new_count:
         if old.empty:coverage[day]["status"]="unavailable"
         return old,False
@@ -313,21 +341,24 @@ def run(args):
             except Exception as e:
                 errors.append("collect:"+str(e)[:200])
                 traceback.print_exc()
-        # Prioritize recent day needing next data, then least-recently attempted historical dates.
+        # Only examine the latest five official trading sessions. Do not reach
+        # farther back to fill a quota when recent dates are already complete.
         days=index.get("days",{})
-        pending=[day for day,info in days.items() if info.get("rows",0)>0 and
-                 (info.get("pending",0)>0 or info.get("missing_close",0)>0 or info.get("missing_high",0)>0 or info.get("missing_low",0)>0)]
-        recent=set(sorted(pending)[-35:])
-        pending.sort(key=lambda d:(audit.get(d,{}).get("attempted","")!="",d not in recent,audit.get(d,{}).get("attempted",""),d))
+        window_days=min(5,max(0,int(conf["max_repair_days"])))
+        repair_limit=min(window_days,max(0,args.max_repair_days))
+        window=recent_repair_window(sessions,window_days)
+        pending=repair_candidates(days,window)
+        print(f"[repair] window={','.join(window)} candidates={len(pending)} limit={repair_limit}",flush=True)
         repaired_rows=0; examined=0
         for day in pending:
-            if examined>=args.max_repair_days:break
+            if examined>=repair_limit:break
             if day not in months.get(day[:6],[]):
                 continue
             next_day=calendar_date_next(day,months,current)
             info=days[day]
             if not next_day and not info.get("missing_close"):
                 continue
+            examined+=1
             try:
                 df=load_day(maps,day)
                 before=day_stats(df,day,conf["min_amount_thousand"])
@@ -340,10 +371,11 @@ def run(args):
                 repaired_rows+=max(0,after["resolved"]-before["resolved"])
                 audit[day]={"attempted":now_tw(),"next_session":next_day,"remaining":after["pending"],
                             "missing_close":after["missing_close"],"missing_high":after["missing_high"],"missing_low":after["missing_low"]}
-                examined+=1
             except Exception as e:
                 errors.append(f"repair:{day}:{str(e)[:120]}")
-        status.update({"latest_session":latest,"repair_examined":examined,"new_resolved":repaired_rows,
+        status.update({"latest_session":latest,"repair_window_sessions":window,
+                       "repair_limit":repair_limit,"repair_candidates":len(pending),
+                       "repair_examined":examined,"new_resolved":repaired_rows,
                        "price_errors":store.errors})
     except Exception as e:
         errors.append(str(e)[:200]);traceback.print_exc()
