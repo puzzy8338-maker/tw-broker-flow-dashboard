@@ -32,15 +32,17 @@ test("editable min winrate selects inclusive thresholds, including zero matches"
  assert.equal(res.B[0][2],1);assert.equal(res.B[0][3],18000);assert.equal(res.B[0][5],"1.80%");assert.equal(saved.B[0][2],2);
 });
 
-test("daily rank visibly renders both directions and keeps independent pagination",()=>{
+test("daily rank tabs display only the selected direction and preserve independent pagination",()=>{
  const fs=require("node:fs"),vm=require("node:vm");
  class Element {
   constructor(tag="div",dataset={}){this.tag=tag;this.dataset=dataset;this.children=[];this.value="";this.hidden=false;this.disabled=false;this.textContent="";this.style={};this.attrs={};this.classList={toggle:()=>{}}}
   append(...children){for(const child of children){if(child.tag==="fragment")this.children.push(...child.children);else this.children.push(child)}}
   replaceChildren(...children){this.children=[];this.append(...children)}
   setAttribute(name,value){this.attrs[name]=value}
+  focus(){this.focused=true}
  }
- const elements=new Map(),views=["both","B","S"].map(rview=>new Element("button",{rview}));
+ const elements=new Map(),views=["B","S"].map(rview=>new Element("button",{rview}));
+ elements.set("rank-tab-B",views[0]);elements.set("rank-tab-S",views[1]);
  const doc={
   getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},
   createElement(tag){return new Element(tag)},createDocumentFragment(){return new Element("fragment")},
@@ -56,7 +58,11 @@ test("daily rank visibly renders both directions and keeps independent paginatio
  vm.runInContext(source+'\nrankData={B:Array.from({length:45},(_,i)=>["B"+i,"買超股"+i,1,100,200,"50%","分點甲",false]),S:Array.from({length:41},(_,i)=>["S"+i,"賣超股"+i,1,-100,200,"-50%","分點乙",false])};initEvents();renderRank();',context);
  const el=id=>doc.getElementById(id);
  assert.equal(el("rank-card-B").hidden,false);
- assert.equal(el("rank-card-S").hidden,false);
+ assert.equal(el("rank-card-S").hidden,true);
+ assert.equal(views[0].attrs["aria-selected"],"true");
+ assert.equal(views[1].attrs["aria-selected"],"false");
+ assert.equal(views[0].tabIndex,0);
+ assert.equal(views[1].tabIndex,-1);
  assert.equal(el("rank-total-B").textContent,"45 檔");
  assert.equal(el("rank-total-S").textContent,"41 檔");
  assert.equal(el("rank-body-B").children.length,40);
@@ -65,10 +71,15 @@ test("daily rank visibly renders both directions and keeps independent paginatio
  assert.match(el("rank-page-S").textContent,/^2 \/ 2/);
  assert.match(el("rank-page-B").textContent,/^1 \/ 2/);
  assert.equal(el("rank-body-S").children[0].children[0].textContent,"賣超股40");
- views[2].onclick();assert.equal(el("rank-card-B").hidden,true);assert.equal(el("rank-card-S").hidden,false);
- assert.equal(views[2].attrs["aria-pressed"],"true");
- views[1].onclick();assert.equal(el("rank-card-B").hidden,false);assert.equal(el("rank-card-S").hidden,true);
- views[0].onclick();assert.equal(el("rank-card-B").hidden,false);assert.equal(el("rank-card-S").hidden,false);
+ views[1].onclick();assert.equal(el("rank-card-B").hidden,true);assert.equal(el("rank-card-S").hidden,false);
+ assert.equal(views[1].attrs["aria-selected"],"true");
+ assert.equal(views[0].attrs["aria-selected"],"false");
+ assert.match(el("rank-page-S").textContent,/^2 \/ 2/);
+ views[0].onclick();assert.equal(el("rank-card-B").hidden,false);assert.equal(el("rank-card-S").hidden,true);
+ assert.match(el("rank-page-B").textContent,/^1 \/ 2/);
+ let prevented=false;views[0].onkeydown({key:"ArrowRight",preventDefault(){prevented=true}});
+ assert.equal(prevented,true);assert.equal(views[1].focused,true);
+ assert.equal(el("rank-card-B").hidden,true);assert.equal(el("rank-card-S").hidden,false);
  el("rank-search").value="S40";el("rank-search").oninput();
  assert.equal(el("rank-body-S").children[0].children[0].textContent,"賣超股40");
  assert.match(el("rank-body-B").children[0].children[0].textContent,/沒有符合搜尋/);

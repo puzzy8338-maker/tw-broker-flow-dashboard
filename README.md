@@ -5,7 +5,7 @@
 ## 使用方式
 
 1. Repository → Settings → Pages → Source 選 **GitHub Actions**。
-2. 頁面預設顯示今日 winner_rank，若當日尚未產生，顯示最後一個已有排名的日期。買超股票與賣超股票預設同時顯示，各自有分頁，可切換為僅買超或僅賣超；搜尋同時套用至兩個排名。
+2. 頁面預設顯示今日 winner_rank，若當日尚未產生，顯示最後一個已有排名的日期。「買超股票」與「賣超股票」為兩個分頁標籤，預設買超，一次僅顯示所選方向的完整排行；兩個方向保留各自的頁數，搜尋同時套用至兩個排名。
 3. 「期間券商勝率」設定 Date From / Date To（至少兩個日曆日）→ 產生報表 → 下載 `broker_summary_YYYYMMDD_YYYYMMDD.xlsx`。買超 / 賣超兩個工作表，另含資料區間。只用有有效價格的筆數作分母；待驗證另計。
 4. 「每日 Winner Rank」可設定 Min winrate（0–100%，預設讀取資料索引的自動更新門檻），按「套用勝率／重算排名」即可依 GitHub 固定名單重算所選日；亦可上傳 broker_summary XLSX 改用本機名單，重算後可下載含門檻的 XLSX。「還原歷史排名」可回到原始排名。固定名單直接讀取公開 repository 的 raw `config/winner.xlsx`（買超/賣超 sheet，券商分點代號、win_rate、n_trades），避免手動同步兩份 XLSX。
    **若要自動排程固定沿用新的名單或最低勝率**，請更新 repo 的 `config/winner.xlsx` 或 `config/settings.json`。網站的調整和上傳僅影響瀏覽器重算，不會修改 GitHub 或歷史排名；缺少當日成交金額的股票占比留白。未設定固定檔時保留歷史排名，每日 trades 與回補仍可運作。

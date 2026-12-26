@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台股券商分點動能</title>
-<link rel="stylesheet" href="style.css?v=dual-rank-20261226">
-<script defer src="xlsx.js"></script><script defer src="analysis.js"></script><script defer src="app.js?v=dual-rank-20261226"></script>
+<link rel="stylesheet" href="style.css?v=rank-tabs-20261226">
+<script defer src="xlsx.js"></script><script defer src="analysis.js"></script><script defer src="app.js?v=rank-tabs-20261226"></script>
 </head>
 <body>
 <header class="top"><div class="brand"><div class="brand-icon" aria-hidden="true">↗</div><div><h1>台股券商分點動能</h1><p>TW Broker Flow · 主力買賣超</p></div></div><div class="right"><span id="status" class="badge">載入中</span><span id="last">—</span></div></header>
@@ -18,19 +18,21 @@
 <nav aria-label="分析功能"><button class="nav-active" data-tab="rank">每日 Winner Rank</button><button data-tab="summary">期間券商勝率</button><button data-tab="archive">歷史資料備份</button></nav>
 <section id="rank" class="panel">
 <div class="panel-top"><div><h2>高勝率券商買賣超排名</h2><p id="rank-note">選擇交易日查看排名。</p></div><button class="secondary" id="rank-xlsx" disabled>下載 winner_rank.xlsx ↓</button></div>
-<div class="toolbar"><label>資料日期<select id="rank-date" aria-label="排名資料日"></select></label><label class="search">搜尋股票 / 券商<input id="rank-search" placeholder="例如 2330、台積電、元大"></label><div class="seg rank-view" role="group" aria-label="排名顯示方式"><button type="button" data-rview="both" class="active" aria-pressed="true">雙向顯示</button><button type="button" data-rview="B" aria-pressed="false">僅買超</button><button type="button" data-rview="S" aria-pressed="false">僅賣超</button></div></div>
+<div class="toolbar"><label>資料日期<select id="rank-date" aria-label="排名資料日"></select></label><label class="search">搜尋股票 / 券商<input id="rank-search" placeholder="例如 2330、台積電、元大"></label></div>
 <div class="upload-box"><div><strong>Winner 名單與勝率門檻</strong><small id="winner-config">固定名單：config/winner.xlsx；也可上傳 broker_summary XLSX 代替預覽名單。</small></div><label class="filebutton">上傳 XLSX<input id="winner-upload" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled></label></div>
 <div class="toolbar winner-tools"><label>Min winrate／最低勝率 (%)<input id="rank-min-winrate" type="number" min="0" max="100" step="0.01" value="50" required disabled></label><button class="primary" id="apply-winner" disabled>套用勝率／重算排名</button><button class="secondary" id="reset-winner" hidden>還原歷史排名</button></div>
 <p class="winner-help">以固定名單或上傳檔案重算所選交易日；不修改歷史排名與 GitHub 自動更新設定。占比＝符合門檻分點的累積買／賣超估算金額（千元 × 1,000）÷ 當日股票總成交金額（元）× 100%。</p>
 <p id="rank-status" class="notice" role="status">正在載入歷史排名…</p>
-<div id="rank-grid" class="rank-grid" data-view="both">
-<section class="rank-card" id="rank-card-B" aria-labelledby="rank-title-B">
-<div class="rank-card-head"><h3 id="rank-title-B" class="buy">買超股票</h3><span id="rank-total-B" class="rank-total">—</span></div>
+<div class="rank-tabs" role="tablist" aria-label="股票排名方向">
+<button type="button" id="rank-tab-B" class="rank-tab buy active" role="tab" data-rview="B" aria-selected="true" aria-controls="rank-card-B" tabindex="0"><span>買超股票</span><span id="rank-total-B" class="rank-total">—</span></button>
+<button type="button" id="rank-tab-S" class="rank-tab sell" role="tab" data-rview="S" aria-selected="false" aria-controls="rank-card-S" tabindex="-1"><span>賣超股票</span><span id="rank-total-S" class="rank-total">—</span></button>
+</div>
+<div id="rank-grid" class="rank-grid">
+<section class="rank-card" id="rank-card-B" role="tabpanel" aria-labelledby="rank-tab-B">
 <div class="scroll rank-scroll" id="rank-scroll-B" tabindex="0" aria-label="買超股票排名表"><table><thead><tr><th>股票</th><th class="num">次數</th><th class="num">累積金額 (千元)</th><th class="num">成交金額 (元)</th><th class="num" title="符合勝率門檻分點的累積買／賣超估算金額（元）÷ 股票當日總成交金額">高勝率分點占比</th><th>券商分點</th></tr></thead><tbody id="rank-body-B"></tbody></table></div>
 <div class="pager rank-pager"><button type="button" id="rank-prev-B" class="secondary" aria-label="買超上一頁">‹ 上一頁</button><span id="rank-page-B">—</span><button type="button" id="rank-next-B" class="secondary" aria-label="買超下一頁">下一頁 ›</button></div>
 </section>
-<section class="rank-card" id="rank-card-S" aria-labelledby="rank-title-S">
-<div class="rank-card-head"><h3 id="rank-title-S" class="sell">賣超股票</h3><span id="rank-total-S" class="rank-total">—</span></div>
+<section class="rank-card" id="rank-card-S" role="tabpanel" aria-labelledby="rank-tab-S" hidden>
 <div class="scroll rank-scroll" id="rank-scroll-S" tabindex="0" aria-label="賣超股票排名表"><table><thead><tr><th>股票</th><th class="num">次數</th><th class="num">累積金額 (千元)</th><th class="num">成交金額 (元)</th><th class="num" title="符合勝率門檻分點的累積買／賣超估算金額（元）÷ 股票當日總成交金額">高勝率分點占比</th><th>券商分點</th></tr></thead><tbody id="rank-body-S"></tbody></table></div>
 <div class="pager rank-pager"><button type="button" id="rank-prev-S" class="secondary" aria-label="賣超上一頁">‹ 上一頁</button><span id="rank-page-S">—</span><button type="button" id="rank-next-S" class="secondary" aria-label="賣超下一頁">下一頁 ›</button></div>
 </section>

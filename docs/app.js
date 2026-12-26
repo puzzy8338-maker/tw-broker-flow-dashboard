@@ -3,7 +3,7 @@ const F=BrokerFiles,A=BrokerAnalysis,$=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("zh-TW",{maximumFractionDigits:2}),integer=n=>fmt.format(n??0);
 const dayFmt=d=>d?d.slice(0,4)+"-"+d.slice(4,6)+"-"+d.slice(6,8):"—",undash=d=>d.replaceAll("-","");
 const tpToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).replaceAll("-","");
-let idx,names={},rankData={B:[],S:[]},originalRank={B:[],S:[]},rankView="both",rankPages={B:0,S:0},summarySide="B",summaryPage=0,summary=null,summaryRange=null,preview=null,previewName="",rankToken=0;
+let idx,names={},rankData={B:[],S:[]},originalRank={B:[],S:[]},rankView="B",rankPages={B:0,S:0},summarySide="B",summaryPage=0,summary=null,summaryRange=null,preview=null,previewName="",rankToken=0;
 let gzipCache=new Map(),zipCache=new Map();
 let uploadedWorkbook=null,uploadedName="",fixedWorkbook=null,fixedName="config/winner.xlsx",previewRate=null,winnerBusy=false;
 const FIXED_CONFIG="https://raw.githubusercontent.com/puzzy8338-maker/tw-broker-flow-dashboard/main/config/";
@@ -70,11 +70,19 @@ function renderRankSide(side){
  $("rank-scroll-"+side).scrollTop=0;
 }
 function renderRank(){
- $("rank-grid").dataset.view=rankView;
  for(const side of ["B","S"]){
-  $("rank-card-"+side).hidden=rankView!=="both"&&rankView!==side;
+  const selected=rankView===side,tab=$("rank-tab-"+side);
+  $("rank-card-"+side).hidden=!selected;
+  tab.classList.toggle("active",selected);
+  tab.setAttribute("aria-selected",String(selected));
+  tab.tabIndex=selected?0:-1;
   renderRankSide(side);
  }
+}
+function selectRankTab(side,focus=false){
+ if(side!=="B"&&side!=="S")return;
+ rankView=side;renderRank();
+ if(focus)$("rank-tab-"+side).focus();
 }
 async function loadRank(){
  let day=$("rank-date").value,token=++rankToken;rankPages={B:0,S:0};$("rank-xlsx").disabled=true;
@@ -133,7 +141,17 @@ function archiveRows(){
 }
 function initEvents(){
  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("nav-active",x===b));for(let id of ["rank","summary","archive"])$(id).hidden=id!==b.dataset.tab});
- document.querySelectorAll("[data-rview]").forEach(b=>b.onclick=()=>{rankView=b.dataset.rview;document.querySelectorAll("[data-rview]").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-pressed",String(x===b))});renderRank()});
+ document.querySelectorAll("[data-rview]").forEach(b=>{
+  b.onclick=()=>selectRankTab(b.dataset.rview);
+  b.onkeydown=e=>{
+   let target;
+   if(e.key==="Home")target="B";
+   else if(e.key==="End")target="S";
+   else if(e.key==="ArrowLeft"||e.key==="ArrowRight")target=b.dataset.rview==="B"?"S":"B";
+   else return;
+   e.preventDefault();selectRankTab(target,true);
+  };
+ });
  document.querySelectorAll("[data-sside]").forEach(b=>b.onclick=()=>{summarySide=b.dataset.sside;summaryPage=0;document.querySelectorAll("[data-sside]").forEach(x=>x.classList.toggle("active",x===b));renderSummary()});
  $("rank-date").onchange=loadRank;$("rank-search").oninput=()=>{rankPages={B:0,S:0};renderRank()};
  for(const side of ["B","S"]){$("rank-prev-"+side).onclick=()=>{rankPages[side]--;renderRankSide(side)};$("rank-next-"+side).onclick=()=>{rankPages[side]++;renderRankSide(side)}}
