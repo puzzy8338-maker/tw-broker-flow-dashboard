@@ -1008,7 +1008,7 @@ def fetch_with_retries(
             last_status = r.status_code
 
             if r.status_code == 200:
-                return r.text
+                return _decode_response_content(r.content)
 
             print(f"[warn] GET {url} -> HTTP {r.status_code}; retry after {sleep_sec:.1f}s", flush=True)
 
@@ -1569,12 +1569,13 @@ def _format_moneydj_date(yyyymmdd: str) -> str:
 
 
 def _decode_response_content(content: bytes) -> str:
-    for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
-        try:
-            return content.decode(enc, errors="ignore")
-        except Exception:
-            continue
-    return content.decode("utf-8", errors="ignore")
+    """Decode UTF-8 or Taiwan legacy encodings without dropping bytes.
+
+    MoneyDJ pages can be Big5/CP950. A permissive UTF-8 decode would always
+    succeed and silently remove Chinese characters before trying CP950.
+    Reject undecodable responses so the caller can retry/fall back.
+    """
+    return _try_decodes(content)
 
 
 def _moneydj_has_no_data(text: str) -> bool:
@@ -1613,7 +1614,9 @@ def _moneydj_is_noise_name(s: str) -> bool:
         "買超", "賣超", "排名", "排行", "合計", "無此券商分點交易資料", "查無資料", "無資料",
         "日", "張數", "金額", "日期", "上一頁", "下一頁",
     ]
-    return any(t in s for t in noise_terms)
+    # Header/no-data labels are not stock names. Do not reject valid names
+    # containing a common word (e.g. 日月光投控 or 元大日經225).
+    return s in noise_terms
 
 
 def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None) -> Optional[dict]:
@@ -2398,5 +2401,6 @@ def fetch_taiex_history(start_yyyymmdd: str, end_yyyymmdd: str, use_cache: bool 
     out = out.sort_values("date").reset_index(drop=True)
 
     return out[["date", "加權指數收盤價"]].copy()
+
 
 
