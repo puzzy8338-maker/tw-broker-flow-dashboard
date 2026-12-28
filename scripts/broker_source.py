@@ -12,6 +12,7 @@ from urllib.parse import urlparse, parse_qs
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
+from security_codes import normalize_code, parse_stock, display_name
 
 WORK_DIR = Path(os.environ.get("BROKER_WORK_DIR", ".runtime")).resolve()
 WORK_DIR.mkdir(parents=True, exist_ok=True)
@@ -195,7 +196,7 @@ def fetch_twse_df(yyyymmdd: str) -> pd.DataFrame:
     if hdr_idx is None:
         for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
             try:
-                df = pd.read_csv(io.BytesIO(content), encoding=enc, encoding_errors="ignore")
+                df = pd.read_csv(io.BytesIO(content), encoding=enc, dtype=str)
                 if "證券代號" in df.columns and "證券名稱" in df.columns:
                     return df
             except Exception:
@@ -206,7 +207,7 @@ def fetch_twse_df(yyyymmdd: str) -> pd.DataFrame:
 
     for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
         try:
-            df = pd.read_csv(io.BytesIO(trimmed), encoding=enc, encoding_errors="ignore")
+            df = pd.read_csv(io.BytesIO(trimmed), encoding=enc, dtype=str)
             if "證券代號" in df.columns and "證券名稱" in df.columns:
                 return df
         except Exception:
@@ -215,7 +216,7 @@ def fetch_twse_df(yyyymmdd: str) -> pd.DataFrame:
     txt = None
     for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
         try:
-            txt = trimmed.decode(enc, errors="ignore")
+            txt = trimmed.decode(enc)
             break
         except Exception:
             pass
@@ -224,7 +225,7 @@ def fetch_twse_df(yyyymmdd: str) -> pd.DataFrame:
         raise UnicodeError("TWSE CSV decode failed")
 
     txt = re.sub(r"[^\S\r\n]+$", "", txt, flags=re.MULTILINE)
-    return pd.read_csv(io.StringIO(txt))
+    return pd.read_csv(io.StringIO(txt), dtype=str)
 
 
 def fetch_tpex_df(yyyymmdd: str) -> pd.DataFrame:
@@ -247,11 +248,11 @@ def fetch_tpex_df(yyyymmdd: str) -> pd.DataFrame:
 
     for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
         try:
-            return pd.read_csv(io.BytesIO(content), encoding=enc)
+            return pd.read_csv(io.BytesIO(content), encoding=enc, dtype=str)
         except Exception:
             continue
 
-    return pd.read_csv(io.BytesIO(content), encoding_errors="ignore")
+    return pd.read_csv(io.BytesIO(content), dtype=str)
 
 
 def fetch_tpex_stock_df(yyyymmdd: str) -> pd.DataFrame:
@@ -284,7 +285,7 @@ def fetch_tpex_stock_df(yyyymmdd: str) -> pd.DataFrame:
 
                 for enc in ("utf-8-sig", "utf-8", "cp950", "big5"):
                     try:
-                        df = pd.read_csv(io.BytesIO(trimmed), encoding=enc, encoding_errors="ignore")
+                        df = pd.read_csv(io.BytesIO(trimmed), encoding=enc, dtype=str)
                         if "代號" in df.columns and any("成交金額" in str(c) for c in df.columns):
                             return df
                     except Exception:
@@ -292,7 +293,7 @@ def fetch_tpex_stock_df(yyyymmdd: str) -> pd.DataFrame:
 
             for enc in ("utf-8", "utf-8-sig", "cp950", "big5"):
                 try:
-                    df = pd.read_csv(io.BytesIO(content), encoding=enc, encoding_errors="ignore")
+                    df = pd.read_csv(io.BytesIO(content), encoding=enc, dtype=str)
                     if "代號" in df.columns:
                         return df
                 except Exception:
@@ -343,8 +344,8 @@ def _normalize_twse_price_df(df: pd.DataFrame) -> pd.DataFrame:
     out = df[[code_col, open_col, high_col, low_col, close_col]].copy()
     out.columns = ["股票代碼", "當日開盤價", "當日高", "當日低", "當日收盤價"]
 
-    out["股票代碼"] = out["股票代碼"].astype(str).str.strip()
-    out = out[out["股票代碼"].astype(str).str.fullmatch(r"\d{3,6}", na=False)]
+    out["股票代碼"] = out["股票代碼"].astype(str).map(normalize_code)
+    out = out[out["股票代碼"].ne("")]
 
     for c in ["當日開盤價", "當日高", "當日低", "當日收盤價"]:
         out[c] = out[c].map(normalize_number)
@@ -375,8 +376,8 @@ def _normalize_tpex_price_df(df: pd.DataFrame) -> pd.DataFrame:
     out = df[[code_col, open_col, high_col, low_col, close_col]].copy()
     out.columns = ["股票代碼", "當日開盤價", "當日高", "當日低", "當日收盤價"]
 
-    out["股票代碼"] = out["股票代碼"].astype(str).str.strip()
-    out = out[out["股票代碼"].astype(str).str.fullmatch(r"\d{3,6}", na=False)]
+    out["股票代碼"] = out["股票代碼"].astype(str).map(normalize_code)
+    out = out[out["股票代碼"].ne("")]
 
     for c in ["當日開盤價", "當日高", "當日低", "當日收盤價"]:
         out[c] = out[c].map(normalize_number)
@@ -391,7 +392,7 @@ def fetch_official_stock_prices(yyyymmdd: str, use_cache: bool = True) -> Option
     從 TWSE + TPEX 官方資料抓日行情，回傳：
     股票代碼、當日開盤價、當日高、當日低、當日收盤價
     """
-    cache_path = OFFICIAL_PRICE_CACHE_DIR / f"stocks_{yyyymmdd}.csv"
+    cache_path = OFFICIAL_PRICE_CACHE_DIR / f"stocks_v2_{yyyymmdd}.csv"
 
     if use_cache and cache_path.exists():
         try:
@@ -480,7 +481,8 @@ def process_twse(df_today: pd.DataFrame, df_prev: pd.DataFrame):
         df = df.rename(columns=col_map)
 
         if "證券代號" in df.columns:
-            df = df[df["證券代號"].astype(str).str.fullmatch(r"\d{4,6}", na=False)]
+            df["證券代號"] = df["證券代號"].astype(str).map(normalize_code)
+            df = df[df["證券代號"].ne("")]
 
         keep = [c for c in ["證券代號", "證券名稱", "成交股數"] if c in df.columns]
         df = df[keep].copy()
@@ -534,7 +536,8 @@ def process_tpex(df_today: pd.DataFrame, df_prev: pd.DataFrame):
         df = df.rename(columns=col_map)
 
         if "標的代號" in df.columns:
-            df = df[df["標的代號"].astype(str).str.fullmatch(r"\d{4,6}", na=False)]
+            df["標的代號"] = df["標的代號"].astype(str).map(normalize_code)
+            df = df[df["標的代號"].ne("")]
 
         keep = [c for c in ["標的代號", "證券", "成交量(股)"] if c in df.columns]
         df = df[keep].copy()
@@ -1163,93 +1166,19 @@ def parse_histock_table(html_text: str) -> pd.DataFrame:
     return df
 
 
-_code_pat = re.compile(r"\((\d{3,6})\)")
-_digits_pat = re.compile(r"(\d{3,6})")
-
-
-def extract_stock_code(text: str) -> Optional[str]:
-    if not isinstance(text, str):
-        return None
-
-    m = _code_pat.search(text)
-
-    if m:
-        return m.group(1)
-
-    m2 = _digits_pat.search(text)
-    return m2.group(1) if m2 else None
+def extract_stock_code(text: str, stock_names=None) -> Optional[str]:
+    code, _ = parse_stock(text, catalog=stock_names)
+    return code or None
 
 
 def _valid_equity_code(code: str) -> bool:
-    """
-    股票代碼允許：
-    - 4 碼數字
-    - 5~6 碼數字
-    """
-    if not isinstance(code, str):
-        return False
-
-    code = code.strip()
-    return bool(re.fullmatch(r"\d{4,6}", code))
+    return bool(normalize_code(code))
 
 
-def _format_stock_display_name(stock_text, stock_code: Optional[str] = None) -> str:
-    """
-    將來源表格中的股票欄位統一成「名稱(代號)」。
-
-    最小修正重點：
-    - HiStock / pandas.read_html 有時會把 JS 註解留下來：
-      <!-- GenLink2stk('AS2330','台積電'); //-->
-      這裡統一轉成 台積電(2330)。
-    - MoneyDJ 常見格式 2330台積電，也一併轉成 台積電(2330)。
-    """
-    s = "" if stock_text is None or pd.isna(stock_text) else str(stock_text).strip()
-    code_hint = "" if stock_code is None or pd.isna(stock_code) else str(stock_code).strip()
-    code_hint = re.sub(r"\D", "", code_hint)
-
-    # 1) HiStock 常見 JS 註解格式：GenLink2stk('AS2330','台積電')
-    m = re.search(
-        r"GenLink2stk\s*\(\s*['\"][A-Za-z]*(\d{3,6})['\"]\s*,\s*['\"]([^'\"]+)['\"]",
-        s,
-        flags=re.IGNORECASE,
-    )
-    if m:
-        code = m.group(1).strip()
-        name = m.group(2).strip()
-        if name and _valid_equity_code(code):
-            return f"{name}({code})"
-
-    # 基本 HTML/註解雜訊清理。
-    s2 = s.replace("<!--", "").replace("//-->", "").replace("-->", "")
-    s2 = re.sub(r"<[^>]+>", "", s2)
-    s2 = re.sub(r"\s+", " ", s2).strip()
-
-    # 2) 已經是 台積電(2330) / 台積電（2330）就標準化括號。
-    m = re.search(r"^(.+?)[\(（]\s*(\d{3,6})\s*[\)）]$", s2)
-    if m:
-        name = m.group(1).strip()
-        code = m.group(2).strip()
-        if name and _valid_equity_code(code):
-            return f"{name}({code})"
-
-    # 3) MoneyDJ 常見：2330台積電 / 2330 台積電。
-    m = re.search(r"^(\d{3,6})\s*([^\d\(（]+.+|[^\d\(（]+)$", s2)
-    if m:
-        code = m.group(1).strip()
-        name = m.group(2).strip()
-        if name and _valid_equity_code(code):
-            return f"{name}({code})"
-
-    # 4) 有 code_hint 時，盡量保留名稱並補上代號；若名稱仍是 JS/空值則回傳原字串。
-    if code_hint and _valid_equity_code(code_hint) and s2:
-        # 避免把純代號變成 2330(2330)。
-        if s2 != code_hint and "GenLink2stk" not in s2:
-            # 若文字中含有代號，嘗試去掉代號後當名稱。
-            name = re.sub(re.escape(code_hint), "", s2).strip(" -_()（）")
-            if name:
-                return f"{name}({code_hint})"
-
-    return s2 or s
+def _format_stock_display_name(stock_text, stock_code: Optional[str] = None, stock_names=None) -> str:
+    if stock_text is None or pd.isna(stock_text):
+        stock_text = ""
+    return display_name(stock_text, stock_code, stock_names)
 
 
 # ============================================================
@@ -1619,7 +1548,7 @@ def _moneydj_is_noise_name(s: str) -> bool:
     return s in noise_terms
 
 
-def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None) -> Optional[dict]:
+def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None, stock_names=None) -> Optional[dict]:
     """
     將 MoneyDJ 一組 4 欄資料轉成 record：
       券商名稱/股票名稱, 買進金額, 賣出金額, 差額
@@ -1633,7 +1562,7 @@ def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None) 
     if _moneydj_is_noise_name(name):
         return None
 
-    stock_code = extract_stock_code(name)
+    stock_code = extract_stock_code(name, stock_names)
     if not _valid_equity_code(str(stock_code)):
         return None
 
@@ -1653,7 +1582,7 @@ def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None) 
         diff_val = abs(diff_val)
 
     return {
-        "股票": _format_stock_display_name(name, stock_code),
+        "股票": _format_stock_display_name(name, stock_code, stock_names),
         "股票代碼": str(stock_code),
         "買進金額": buy_amt,
         "賣出金額": sell_amt,
@@ -1667,7 +1596,7 @@ def _moneydj_group_to_record(cells: List[str], side_hint: Optional[str] = None) 
     }
 
 
-def parse_moneydj_broker_rank_table(html_text: str) -> pd.DataFrame:
+def parse_moneydj_broker_rank_table(html_text: str, stock_names=None) -> pd.DataFrame:
     """
     解析 MoneyDJ 系列券商進出排行。
 
@@ -1735,7 +1664,7 @@ def parse_moneydj_broker_rank_table(html_text: str) -> pd.DataFrame:
             i = 0
             while i <= len(cells) - 4:
                 group = cells[i:i + 4]
-                rec = _moneydj_group_to_record(group, side_hint=side_hint)
+                rec = _moneydj_group_to_record(group, side_hint=side_hint, stock_names=stock_names)
 
                 if rec is not None:
                     records.append(rec)
@@ -1744,7 +1673,7 @@ def parse_moneydj_broker_rank_table(html_text: str) -> pd.DataFrame:
 
                 # 有些表格前面多一欄序號，例如 ['1','2330台積電','224,145','27,640','196,505']。
                 if i <= len(cells) - 5:
-                    rec = _moneydj_group_to_record(cells[i + 1:i + 5], side_hint=side_hint)
+                    rec = _moneydj_group_to_record(cells[i + 1:i + 5], side_hint=side_hint, stock_names=stock_names)
                     if rec is not None:
                         records.append(rec)
                         i += 5
@@ -1773,11 +1702,12 @@ def fetch_moneydj_broker_rank_df(
     sleep_sec: float = 1.0,
     debug_dir: Optional[Path] = None,
     use_cache: bool = True,
+    stock_names=None,
 ) -> pd.DataFrame:
     """非 HiStock 備援：用 MoneyDJ 系列頁面抓指定分點、指定日期的買賣超金額排行。"""
     broker_code = str(broker_code).strip()
     yyyymmdd = str(yyyymmdd)
-    cache_path = MONEYDJ_BROKER_RANK_CACHE_DIR / f"moneydj_{yyyymmdd}_{broker_code}.csv"
+    cache_path = MONEYDJ_BROKER_RANK_CACHE_DIR / f"moneydj_v2_{yyyymmdd}_{broker_code}.csv"
 
     if use_cache and cache_path.exists():
         try:
@@ -1830,7 +1760,7 @@ def fetch_moneydj_broker_rank_df(
                             except Exception:
                                 pass
 
-                        df = parse_moneydj_broker_rank_table(text)
+                        df = parse_moneydj_broker_rank_table(text, stock_names)
 
                         if df is not None and not df.empty:
                             df["券商分點代號"] = broker_code
@@ -1857,7 +1787,7 @@ def fetch_moneydj_broker_rank_df(
     return pd.DataFrame()
 
 
-def _normalize_histock_broker_df(df: pd.DataFrame) -> pd.DataFrame:
+def _normalize_histock_broker_df(df: pd.DataFrame, stock_names=None) -> pd.DataFrame:
     """將 HiStock 表格整理成 backtest_one_day 可直接使用的欄位。"""
     if df is None or df.empty or "股票" not in df.columns:
         return pd.DataFrame()
@@ -1879,21 +1809,12 @@ def _normalize_histock_broker_df(df: pd.DataFrame) -> pd.DataFrame:
     out["現價_val"] = pd.to_numeric(out.get("現價", pd.Series(dtype=float)), errors="coerce")
     out["金額估算"] = out["買賣超_val"] * out["現價_val"]
 
-    if "__href_no" in out.columns:
-        out["股票代碼"] = out["__href_no"].astype(str)
-        mask_bad = ~out["股票代碼"].astype(str).str.fullmatch(r"\d{3,6}")
-
-        if mask_bad.any():
-            out.loc[mask_bad, "股票代碼"] = out.loc[mask_bad, "股票"].apply(extract_stock_code)
-    else:
-        out["股票代碼"] = out["股票"].apply(extract_stock_code)
-
-    # ✅ 最小修正：避免 winner_rank 的股票欄位出現
-    # <!-- GenLink2stk('AS2330','台積電'); //-->，統一轉成 台積電(2330)。
-    out["股票"] = out.apply(
-        lambda r: _format_stock_display_name(r.get("股票", ""), r.get("股票代碼", "")),
-        axis=1,
-    )
+    # Link query parameters and explicit JS symbols preserve the complete code.
+    pairs = [parse_stock(row["股票"], row.get("__href_no"), stock_names)
+             for _, row in out.iterrows()]
+    out["股票代碼"] = [code for code, _ in pairs]
+    out["股票"] = [f"{name}({code})" if code and name else code or name
+                     for code, name in pairs]
 
     out = out[out["股票代碼"].apply(_valid_equity_code)]
     out["資料源"] = "histock"
@@ -1908,6 +1829,7 @@ def fetch_broker_rank_df(
     sleep_sec: float = 2.0,
     debug_dir: Optional[Path] = None,
     source_mode: Optional[str] = None,
+    stock_names=None,
 ) -> pd.DataFrame:
     """
     統一取得單一券商分點排行。
@@ -1938,7 +1860,7 @@ def fetch_broker_rank_df(
                     pass
 
             if html:
-                df = _normalize_histock_broker_df(parse_histock_table(html))
+                df = _normalize_histock_broker_df(parse_histock_table(html), stock_names)
                 if df is not None and not df.empty:
                     return df
 
@@ -1953,6 +1875,7 @@ def fetch_broker_rank_df(
                 sleep_sec=sleep_sec,
                 debug_dir=debug_dir,
                 use_cache=True,
+                stock_names=stock_names,
             )
             if df is not None and not df.empty:
                 return df

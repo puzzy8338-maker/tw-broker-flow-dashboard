@@ -12,6 +12,7 @@ import traceback
 
 import pandas as pd
 import numpy as np
+from security_codes import normalize_code
 from history import (ROOT, DATA, TZ, COLS, BUY, SELL, RANK_COLS, now_tw, settings, read_json, write_json,
                      month_path, zip_read, zip_write, read_trades, csv_bytes, day_stats,
                      repair_hits, fill_missing, num, broker_code, build_index, is_price)
@@ -133,7 +134,7 @@ class PriceStore:
     """Cache each validated market independently; retry failed market data."""
     def __init__(self,source):
         self.source=source
-        self.cache=source.WORK_DIR/"prices"
+        self.cache=source.WORK_DIR/"prices_v2"
         self.cache.mkdir(parents=True,exist_ok=True)
         self.memory={}
         self.errors=[]
@@ -151,17 +152,25 @@ class PriceStore:
                     normalize=(self.source._normalize_twse_price_df if market=="twse" else self.source._normalize_tpex_price_df)
                     parsed=normalize(raw).copy()
                     if parsed.empty: raise ValueError("no official stock prices")
-                    # Preserve exact stock codes; source uses four-to-six numeric codes.
+                    # Preserve the complete official code, including leading zeroes and suffixes.
                     ac=self.source._pick_col(raw,["成交金額","成交金額(元)","成交金額(新台幣元)"])
                     cc=self.source._pick_col(raw,["證券代號","代號","股票代號"])
                     if ac and cc:
                         a=raw[[cc,ac]].drop_duplicates(cc).copy()
-                        a[cc]=a[cc].astype(str).str.strip()
+                        a[cc]=a[cc].astype(str).map(normalize_code)
                         a[ac]=num(a[ac])
                         mapping=a.set_index(cc)[ac]
                         parsed["成交金額"]=parsed["股票代碼"].astype(str).map(mapping)
                     else:
                         parsed["成交金額"]=np.nan
+                    nc=self.source._pick_col(raw,["證券名稱","股票名稱","名稱","簡稱"])
+                    if nc and cc:
+                        labels=raw[[cc,nc]].copy()
+                        labels[cc]=labels[cc].astype(str).map(normalize_code)
+                        labels=labels.drop_duplicates(cc).set_index(cc)[nc]
+                        parsed["股票名稱"]=parsed["股票代碼"].map(labels).fillna("")
+                    else:
+                        parsed["股票名稱"]=""
                     parsed=parsed.drop_duplicates("股票代碼")
                     # Do not cache incomplete/empty market responses.
                     if parsed["當日收盤價"].gt(0).sum()<100:
@@ -213,6 +222,7 @@ def collect_day(source,day,maps,store,conf,coverage,refresh=False):
     px=store.get(day)
     if px is None or px.empty:
         return old,False
+    stock_names=dict(zip(px["股票代碼"],px["股票名稱"])) if "股票名稱" in px else {}
     path=source.download_broker_master()
     codes=list(dict.fromkeys(source.load_broker_codes_from_excel(path)))
     names=source.load_broker_name_map_from_excel(path)
@@ -240,7 +250,7 @@ def collect_day(source,day,maps,store,conf,coverage,refresh=False):
             break
         try:
             result=source.fetch_broker_rank_df(code,day,{},max_retries=1,
-                         sleep_sec=conf["broker_sleep_sec"],source_mode=conf["source"])
+                         sleep_sec=conf["broker_sleep_sec"],source_mode=conf["source"],stock_names=stock_names)
             if result is None or result.empty or not {"股票代碼","金額估算","買賣超_val"}.issubset(result.columns):
                 raise ValueError("unverified or empty source table")
             chunks[code]=records_from_broker(source,result,day,code,conf,px)
@@ -397,3 +407,4 @@ if __name__=="__main__":
     parser.add_argument("--refresh",action="store_true")
     parser.add_argument("--max-repair-days",type=int,default=settings()["max_repair_days"])
     raise SystemExit(run(parser.parse_args()))
+
