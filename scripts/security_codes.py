@@ -75,6 +75,11 @@ def split_suffix(base, leading_name, catalog=None):
         return base, label
     if candidate in catalog and _matches_name(name, catalog[candidate]):
         return candidate, name
+    # If the exact suffixed symbol is officially listed and the numeric
+    # prefix is not itself a listed security, a Chinese-name abbreviation
+    # cannot make the prefix a competing security.
+    if candidate in catalog and base not in catalog and re.match(HAN, name):
+        return candidate, name
     # The suffix was explicitly separated from the name in the source.
     if re.match(r"^[A-Za-z]\s+", label) and candidate in catalog:
         return candidate, name

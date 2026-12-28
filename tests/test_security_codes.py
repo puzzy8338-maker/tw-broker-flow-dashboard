@@ -1,6 +1,7 @@
 import io
 import sys
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 
 import pandas as pd
@@ -9,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import broker_source as source
 from history import COLS, RANK_COLS, BUY, SELL, ranks_from_xlsx
 from security_codes import parse_stock, display_name, normalize_code, recover_legacy
-from migrate_security_codes import migrate_trades, migrate_rank
+from migrate_security_codes import migrate_trades, migrate_rank, official_catalog
 
 MASTER = {"2330":"台積電", "3673":"TPK-KY", "00905":"FT臺灣Smart",
           "00631L":"元大台灣50正2", "00632R":"元大台灣50反1",
@@ -17,6 +18,17 @@ MASTER = {"2330":"台積電", "3673":"TPK-KY", "00905":"FT臺灣Smart",
           "2887":"台新新光金", "2887I":"台新新光辛特", "00679B":"元大美債20年"}
 
 class SecurityCodeTest(unittest.TestCase):
+    def test_official_isin_catalog_preserves_full_codes(self):
+        html = """<table><tr><th>有價證券代號及名稱</th><th>ISIN</th></tr>
+        <tr><td>00631L　元大台灣50正2</td><td>TW00000631L8</td></tr>
+        <tr><td>00981A　主動統一台股增長</td><td>TW00000981A0</td></tr></table>"""
+        fake=Mock()
+        fake.requests.get.return_value.content=html.encode("cp950")
+        fake._decode_response_content.side_effect=source._decode_response_content
+        catalog,errors=official_catalog(fake)
+        self.assertEqual(errors,[])
+        self.assertEqual(catalog,{"00631L":"元大台灣50正2","00981A":"主動統一台股增長"})
+
     def test_moneydj_and_histock_identifiers(self):
         for text, expected in [
             ("00631L元大台灣50正2", ("00631L","元大台灣50正2")),
@@ -34,6 +46,7 @@ class SecurityCodeTest(unittest.TestCase):
                 self.assertEqual(display_name(text,catalog=MASTER),f"{expected[1]}({expected[0]})")
         # Link query supplies the exact code even if the displayed name differs.
         self.assertEqual(parse_stock("元大台灣50正2", "00631L", MASTER), ("00631L","元大台灣50正2"))
+        self.assertEqual(parse_stock("00981A統一台股增長", catalog=MASTER), ("00981A","統一台股增長"))
         self.assertEqual(normalize_code("00631l"),"00631L")
         self.assertEqual(normalize_code("00631LXYZ"),"")
         self.assertEqual(normalize_code("0050"),"0050")

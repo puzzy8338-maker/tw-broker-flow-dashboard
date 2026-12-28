@@ -34,7 +34,7 @@ def official_catalog(source):
                 headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW"})
             response.raise_for_status()
             text = source._decode_response_content(response.content)
-            for table in pd.read_html(io.StringIO(text), dtype=str):
+            for table in pd.read_html(io.StringIO(text), converters={0: str}):
                 for val in table.iloc[:, 0].dropna():
                     m = re.match(r"^\s*([0-9]{4,6}[A-Z]?)\s+(.+)$", str(val))
                     if m:
